@@ -169,9 +169,52 @@ body {
 
 .input-area {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr;
   gap: 16px;
-  align-items: stretch;
+}
+
+.application-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.field-group {
+  display: grid;
+  gap: 8px;
+  color: #cbd5e1;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.upload-control {
+  display: grid;
+  gap: 7px;
+  color: #94a3b8;
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
+.upload-control input {
+  max-width: 100%;
+  color: #cbd5e1;
+  font: inherit;
+}
+
+.upload-control input::file-selector-button {
+  margin-right: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 6px;
+  padding: 8px 11px;
+  background: #263449;
+  color: #ffffff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.request-field {
+  grid-column: 1 / -1;
 }
 
 textarea {
@@ -196,6 +239,10 @@ textarea:focus {
 
 textarea::placeholder {
   color: #64748b;
+}
+
+.supporting-input {
+  min-height: 190px;
 }
 
 #sendBtn {
@@ -444,11 +491,9 @@ textarea::placeholder {
   grid-template-columns: auto 1fr;
   gap: 20px;
   border-color: rgba(245, 158, 11, 0.35);
-  background: linear-gradient(
-    135deg,
-    rgba(120, 53, 15, 0.25),
-    rgba(15, 23, 42, 0.82)
-  );
+  background: linear-gradient(135deg,
+      rgba(120, 53, 15, 0.25),
+      rgba(15, 23, 42, 0.82));
 }
 
 .approval-icon {
@@ -585,6 +630,14 @@ footer {
 
   .input-area {
     grid-template-columns: 1fr;
+  }
+
+  .application-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .request-field {
+    grid-column: auto;
   }
 
   #sendBtn {

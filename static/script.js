@@ -1,17 +1,54 @@
-let currentThreadId = localStorage.getItem("travel_thread_id") || null;
+let currentThreadId = localStorage.getItem("jobmate_thread_id") || null;
 let latestAnswerMarkdown = "";
 let waitingForApproval = false;
 
 const AGENT_LABELS = {
-  flight_agent: "✈️ Flight Agent",
-  hotel_agent: "🏨 Hotel Agent",
-  weather_agent: "🌦️ Weather Agent",
-  budget_agent: "💰 Budget Agent",
-  itinerary_agent: "🗓️ Itinerary Agent"
+  job_search_agent: "Job Search",
+  resume_matcher_agent: "Resume Match",
+  cover_letter_agent: "Cover Letter",
+  formatter_agent: "Application Formatter"
 };
 
 function setPrompt(text) {
   document.getElementById("userInput").value = text;
+}
+
+async function uploadResume() {
+  const fileInput = document.getElementById("resumeFile");
+  const status = document.getElementById("resumeUploadStatus");
+  const resumeText = document.getElementById("resumeText");
+  const file = fileInput.files[0];
+
+  if (!file) {
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    status.textContent = "File is too large. Maximum size is 5 MB.";
+    fileInput.value = "";
+    return;
+  }
+
+  status.textContent = "Reading resume...";
+  resumeText.value = "";
+  const formData = new FormData();
+  formData.append("file", file);
+
+  try {
+    const response = await fetch("/api/resume/extract", {
+      method: "POST",
+      body: formData
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.detail || "Could not read this resume.");
+    }
+    resumeText.value = data.resume_text;
+    status.textContent = `Loaded ${data.filename}`;
+  } catch (error) {
+    status.textContent = "Resume upload failed.";
+    showError(error.message);
+    fileInput.value = "";
+  }
 }
 
 function setLoading(isLoading, mode = "draft") {
@@ -92,7 +129,7 @@ function showResult(answer, threadId, isDraft = false) {
 
   renderMarkdown(resultBox, latestAnswerMarkdown);
   threadInfo.textContent = `Thread ID: ${threadId}`;
-  resultTitle.textContent = isDraft ? "Draft Travel Plan" : "Your Final AI Travel Plan";
+  resultTitle.textContent = isDraft ? "Draft Job Application" : "Your Job Application";
   resultSection.classList.remove("hidden");
 
   resultSection.scrollIntoView({
@@ -128,20 +165,22 @@ async function sendMessage() {
   const message = input.value.trim();
 
   if (!message) {
-    showError("Please enter your travel request first.");
+    showError("Please describe the role or application help you need.");
     return;
   }
 
   setLoading(true, "draft");
 
   try {
-    const response = await fetch("/api/travel", {
+    const response = await fetch("/api/apply", {
       method: "POST",
       headers: {
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
         message: message,
+        resume_text: document.getElementById("resumeText").value.trim(),
+        job_description: document.getElementById("jobDescription").value.trim(),
         thread_id: currentThreadId
       })
     });
@@ -153,12 +192,12 @@ async function sendMessage() {
     }
 
     currentThreadId = data.thread_id;
-    localStorage.setItem("travel_thread_id", currentThreadId);
+    localStorage.setItem("jobmate_thread_id", currentThreadId);
 
     showWorkflow(data);
 
     if (data.requires_approval) {
-      showResult(data.itinerary || data.answer, data.thread_id, true);
+      showResult(data.answer, data.thread_id, true);
       showApproval(data);
     } else {
       hideApproval();
@@ -191,7 +230,7 @@ async function submitApproval(approved) {
   setLoading(true, "approval");
 
   try {
-    const response = await fetch("/api/travel/approve", {
+    const response = await fetch("/api/apply/approve", {
       method: "POST",
       headers: {
         "Content-Type": "application/json"
@@ -206,7 +245,7 @@ async function submitApproval(approved) {
     const data = await response.json();
 
     if (!response.ok || !data.success) {
-      throw new Error(data.error || "Could not resume the travel workflow.");
+      throw new Error(data.error || "Could not resume the application workflow.");
     }
 
     showWorkflow(data);
@@ -246,7 +285,7 @@ function downloadPDF() {
   const pdfContent = document.getElementById("pdfContent");
 
   if (!latestAnswerMarkdown || !pdfContent) {
-    showError("No travel plan available to download.");
+    showError("No job application available to download.");
     return;
   }
 
@@ -257,7 +296,7 @@ function downloadPDF() {
 
   const options = {
     margin: 0.5,
-    filename: "ai-travel-plan.pdf",
+    filename: "job-application.pdf",
     image: {
       type: "jpeg",
       quality: 0.98
@@ -292,7 +331,7 @@ function downloadPDF() {
     });
 }
 
-document.addEventListener("keydown", function(event) {
+document.addEventListener("keydown", function (event) {
   if (event.ctrlKey && event.key === "Enter") {
     sendMessage();
   }

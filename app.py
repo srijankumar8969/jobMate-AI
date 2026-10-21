@@ -1,8 +1,9 @@
 from pathlib import Path
+from io import BytesIO
 import traceback
 
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -19,7 +20,7 @@ nest_asyncio.apply()
 BASE_DIR = Path(__file__).resolve().parent
 
 app = FastAPI(
-    title="HireMate AI",
+    title="JobMate AI",
     description=(
         "LangGraph Multi-Agent Career/Job Application Assistant with "
         "job-search, resume-matcher, cover-letter, and formatter agents, "
@@ -48,6 +49,52 @@ class ApprovalRequest(BaseModel):
     thread_id: str = Field(min_length=1)
     approved: bool
     feedback: str = ""
+
+
+@app.post("/api/resume/extract")
+async def extract_resume(file: UploadFile = File(...)):
+    filename = (file.filename or "").lower()
+    extension = Path(filename).suffix
+    if extension not in {".txt", ".pdf", ".docx"}:
+        raise HTTPException(
+            status_code=400,
+            detail="Upload a PDF, DOCX, or TXT resume.",
+        )
+
+    content = await file.read(5 * 1024 * 1024 + 1)
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Resume file must be 5 MB or smaller.")
+
+    try:
+        if extension == ".txt":
+            resume_text = content.decode("utf-8-sig")
+        elif extension == ".pdf":
+            from pypdf import PdfReader
+
+            reader = PdfReader(BytesIO(content))
+            if reader.is_encrypted:
+                raise ValueError("Password-protected PDFs are not supported.")
+            resume_text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        else:
+            from docx import Document
+
+            document = Document(BytesIO(content))
+            resume_text = "\n".join(paragraph.text for paragraph in document.paragraphs)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Could not read this resume file: {exc}",
+        ) from exc
+    finally:
+        await file.close()
+
+    resume_text = resume_text.strip()
+    if not resume_text:
+        raise HTTPException(
+            status_code=400,
+            detail="No readable text was found. For scanned PDFs, paste the resume text instead.",
+        )
+    return {"resume_text": resume_text, "filename": file.filename}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -135,7 +182,7 @@ async def approve_application(request_data: ApprovalRequest):
 async def health_check():
     return {
         "status": "ok",
-        "message": "HireMate AI API is running",
+        "message": "JobMate AI API is running",
         "features": [
             "supervisor_agent",
             "input_guardrail",

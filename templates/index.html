@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>TripMate AI</title>
+  <title>JobMate AI</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -16,22 +16,20 @@
   <main class="app-container">
     <section class="hero-section">
       <div class="badge">
-        ✈️ TripMate AI — LangGraph, MCP, Supervisor, Guardrails & HITL
+        JobMate AI — Job Search & Application Assistant
       </div>
-      <h1>Plan Your Perfect Trip with AI</h1>
+      <h1>Build a stronger job application</h1>
       <p>
-        Search flights, discover hotels, check weather, assess your budget,
-        and review the AI-generated draft before the final itinerary is created.
+        Find relevant roles, compare them with your experience, and prepare a
+        tailored application for your review.
       </p>
     </section>
 
     <section class="planner-card">
       <div class="card-header">
         <div>
-          <h2>Where do you want to go?</h2>
-          <p>
-            Example: Plan a complete 7 days Japan trip from Bangladesh under 2 lakhs.
-          </p>
+          <h2>What role are you targeting?</h2>
+          <p>Describe the role or ask for a job search. Add your resume and a job description for tailored feedback.</p>
         </div>
         <div class="status-pill">
           <span class="status-dot"></span>
@@ -40,28 +38,58 @@
       </div>
 
       <div class="input-area">
-        <textarea
-          id="userInput"
-          placeholder="Plan a complete 7 days Japan trip including flights, hotels and sightseeing under 2 lakhs..."
-        ></textarea>
+        <div class="application-fields">
+          <label class="field-group request-field">
+            <span>Your request</span>
+            <textarea
+              id="userInput"
+              placeholder="Find remote Python developer roles, or help me tailor an application for a product designer position..."
+            ></textarea>
+          </label>
+          <label class="field-group">
+            <span>Resume</span>
+            <span class="upload-control">
+              <input
+                id="resumeFile"
+                type="file"
+                accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                onchange="uploadResume()"
+              >
+              <span id="resumeUploadStatus" role="status">Upload PDF, DOCX, or TXT (max 5 MB)</span>
+            </span>
+            <textarea
+              id="resumeText"
+              class="supporting-input"
+              placeholder="Or paste your resume text here"
+            ></textarea>
+          </label>
+          <label class="field-group">
+            <span>Job description</span>
+            <textarea
+              id="jobDescription"
+              class="supporting-input"
+              placeholder="Paste a specific job description to target this application"
+            ></textarea>
+          </label>
+        </div>
         <button id="sendBtn" onclick="sendMessage()">
-          <span id="btnText">Generate Draft</span>
+          <span id="btnText">Prepare application</span>
           <span id="btnLoader" class="loader hidden"></span>
         </button>
       </div>
 
       <div class="quick-prompts">
-        <button onclick="setPrompt('Plan a complete 7 days Japan trip from Bangladesh including flights, hotels and sightseeing under 2 lakhs.')">
-          Japan Trip
+        <button onclick="setPrompt('Find remote Python developer jobs and summarize the strongest matches.')">
+          Find Python roles
         </button>
-        <button onclick="setPrompt('Plan a 5 days Dubai trip from Dhaka with flights, hotels and sightseeing.')">
-          Dubai Trip
+        <button onclick="setPrompt('Review my resume for ATS fit and suggest improvements for my target role.')">
+          Review my resume
         </button>
-        <button onclick="setPrompt('Plan a 7 days Thailand trip from Bangladesh with budget hotels and sightseeing.')">
-          Thailand Trip
+        <button onclick="setPrompt('Write a tailored cover letter for the job description I provided.')">
+          Draft a cover letter
         </button>
-        <button onclick="setPrompt('Give me all country flight info.')">
-          Global Flights
+        <button onclick="setPrompt('Find suitable jobs, assess my resume fit, and prepare a tailored application draft.')">
+          Build an application
         </button>
       </div>
     </section>
@@ -81,7 +109,7 @@
     <section id="resultSection" class="result-section hidden">
       <div class="result-header">
         <div>
-          <h2 id="resultTitle">Your AI Travel Plan</h2>
+          <h2 id="resultTitle">Your job application</h2>
           <p id="threadInfo">Thread ID: -</p>
         </div>
         <div class="result-actions">
@@ -91,7 +119,7 @@
       </div>
 
       <div id="pdfContent" class="pdf-content">
-        <h1 class="pdf-title">AI Travel Plan</h1>
+        <h1 class="pdf-title">Job Application</h1>
         <div id="resultBox" class="result-box"></div>
       </div>
     </section>
@@ -100,15 +128,15 @@
       <div class="approval-icon">👤</div>
       <div class="approval-content">
         <span class="eyebrow">Human-in-the-Loop</span>
-        <h2>Review the draft itinerary</h2>
+        <h2>Review your application draft</h2>
         <p id="approvalRequest">
-          Approve the draft or provide feedback before the final plan is generated.
+          Approve the draft or provide feedback before the final application is prepared.
         </p>
 
         <textarea
           id="approvalFeedback"
           class="feedback-input"
-          placeholder="Add revision feedback, for example: reduce the hotel cost and add one free day..."
+          placeholder="Add revision feedback, for example: emphasize my project leadership experience..."
         ></textarea>
 
         <div class="approval-actions">
@@ -125,9 +153,7 @@
     <section id="errorBox" class="error-box hidden"></section>
   </main>
 
-  <footer>
-    Built with FastAPI, LangGraph, Groq, PostgreSQL, Tavily, AviationStack and MCP
-  </footer>
+  <footer>Built with FastAPI, LangGraph, Groq, PostgreSQL and MCP</footer>
 
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
