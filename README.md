@@ -20,11 +20,12 @@ flowchart TD
     Approval --> Final[Final-response agent]
     Graph -->|LLM requests| Groq[Groq API]
     Graph -->|Persist thread state| Postgres[(PostgreSQL)]
-    Search -->|MCP tools over stdio| MCPClient[job_mcp_client.py]
-    MCPClient --> MCPServer[custom_job_mcp_server.py]
+    Search --> MCPClient[job_mcp_client.py]
+    MCPClient -->|Local: MCP tools over stdio<br/>Vercel: direct in-process call| MCPServer[custom_job_mcp_server.py]
     MCPServer -->|HTTPS| Remotive[Remotive API]
     MCPServer -->|HTTPS| RemoteOK[Remote OK API]
-    MCPServer -->|Optional HTTPS, API key| JSearch[JSearch API]
+    MCPServer -->|Optional, RapidAPI key| JSearch[JSearch API /search-v2]
+    MCPServer -->|Optional, app ID + key| Adzuna[Adzuna API]
 ```
 
 ### Main components
@@ -32,7 +33,7 @@ flowchart TD
 - **Web UI** — `templates/index.html`, `static/style.css`, and `static/script.js` render the form, upload resumes, display returned job postings as cards with application links, send requests, and submit draft approvals.
 - **HTTP API** — `app.py` serves the page and exposes resume extraction, application, approval, and health endpoints.
 - **Workflow** — `backend.py` defines the shared `CareerState` and LangGraph nodes. The supervisor selects work; specialist agents search jobs, compare a resume, and draft a cover letter; the formatter creates a draft for human review; and the final agent produces the reviewed response.
-- **Job-search integration** — `job_mcp_client.py` starts and calls the MCP server in `custom_job_mcp_server.py`. The server merges and deduplicates listings from Remotive and Remote OK. JSearch is queried when its API key is configured. The workflow requests up to 20 results; the MCP tool supports up to 50. Results depend on provider availability, query matching, credentials, and each provider's coverage.
+- **Job-search integration** — `job_mcp_client.py` calls the `search_jobs` tool in `custom_job_mcp_server.py`. Locally it starts that file as an MCP server over stdio; on Vercel it calls the same function in-process, because serverless functions can't reliably spawn a subprocess. The tool queries all enabled providers in parallel: Remotive and Remote OK always, JSearch when `JSEARCH_API_KEY` is set, and Adzuna when `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` are set. It then merges, deduplicates, and interleaves the results. If one provider fails, the others still return results, and the failure is recorded in `source_errors`. The workflow requests up to 20 results; the tool supports up to 50.
 - **External services** — Groq provides model completions, and PostgreSQL stores LangGraph checkpoints. A thread ID connects a draft to its later approval or revision.
 
 ### Typical request flow
@@ -60,29 +61,43 @@ python -m venv .venv
 python -m pip install -r requirements.txt
 ```
 
-Create a `.env` file in the project directory and set the required configuration:
+Create a `.env` file in the project directory:
 
 ```dotenv
+# Required
 GROQ_API_KEY=your_groq_api_key
 DATABASE_URL=postgresql://username:password@host:5432/database
-```
 
-JSearch (RapidAPI, `/search-v2`) and Adzuna can be enabled with these settings:
-
-```dotenv
+# Optional: JSearch (RapidAPI, endpoint /search-v2)
 JSEARCH_API_KEY=your_rapidapi_key
 JSEARCH_COUNTRY=in
-# Adzuna: App ID is the short (8-char) value, App Key is the long (32-char) one
-ADZUNA_APP_ID=your_adzuna_app_id
-ADZUNA_APP_KEY=your_adzuna_app_key
+
+# Optional: Adzuna (https://developer.adzuna.com)
+ADZUNA_APP_ID=your_adzuna_app_id      # the short 8-character value
+ADZUNA_APP_KEY=your_adzuna_app_key    # the long 32-character value
 ADZUNA_COUNTRY=in
+
+# Optional: LangSmith tracing
+LANGSMITH_TRACING=true
+LANGSMITH_API_KEY=your_langsmith_key
+LANGSMITH_ENDPOINT=https://api.smith.langchain.com
+LANGSMITH_PROJECT=jobmate-ai
+
+# Optional: force how job search is called (default: stdio locally, inprocess on Vercel)
+# JOB_SEARCH_TRANSPORT=stdio
 ```
 
-Remotive and Remote OK are queried without credentials. JSearch and Adzuna are each skipped unless their credentials are configured. Adzuna only searches within `ADZUNA_COUNTRY`, so set it to the country your users search in. Keep keys in `.env` and do not commit them.
+| Variable | Required | Notes |
+|---|---|---|
+| `GROQ_API_KEY` | Yes | The app fails to start without it. |
+| `DATABASE_URL` | Yes | Use the database's **external** URL. `sslmode=require` is added if missing. |
+| `JSEARCH_API_KEY` | No | Without it, JSearch is skipped. |
+| `JSEARCH_COUNTRY` | No | Lowercase ISO country code. Default: `us`. |
+| `ADZUNA_APP_ID` / `ADZUNA_APP_KEY` | No | Adzuna is skipped unless both are set. Mixing up the two values returns `401 AUTH_FAIL`. |
+| `ADZUNA_COUNTRY` | No | Adzuna only searches within this country, so set it to where your users search (`in`, `us`, `gb`, …). Default: `us`. |
+| `JOB_SEARCH_TRANSPORT` | No | `stdio` runs the MCP subprocess; `inprocess` calls the tool directly. |
 
-On Vercel (or when `JOB_SEARCH_TRANSPORT=inprocess`), the job-search tools are called in-process instead of starting the MCP server as a stdio subprocess, because serverless functions can't reliably spawn one. Set `JOB_SEARCH_TRANSPORT=stdio` to force the MCP subprocess.
-
-Do not commit `.env` or share API keys. The application adds `sslmode=require` to `DATABASE_URL` if it is not already specified.
+Remotive and Remote OK need no credentials. Do not commit `.env` or share API keys; `.env` is already in `.gitignore`.
 
 Start the development server:
 
@@ -91,6 +106,27 @@ uvicorn app:app --reload --host 127.0.0.1 --port 8000
 ```
 
 Open [http://127.0.0.1:8000](http://127.0.0.1:8000). The MCP job-search server is launched automatically by the client when a job-search tool is needed; it does not need a separate terminal.
+
+Run the tests (no network, database, or API keys needed; all external calls are mocked):
+
+```powershell
+python -m unittest test_functionality
+```
+
+## Deploying to Vercel
+
+Vercel detects `app.py` and runs the FastAPI `app` as a Python serverless function.
+
+1. Push the repository to GitHub and import it in Vercel. Vercel builds from the repository, so local changes take effect only after you push.
+2. Under **Project → Settings → Environment Variables**, add every variable from your `.env`. `.env` is not committed, so Vercel never sees it.
+3. Redeploy after changing environment variables. Existing deployments keep their old values.
+
+Things to know:
+
+- **The database must be reachable at startup.** `backend.py` connects to PostgreSQL when it loads. If the database is down, expired, or blocks the connection, every request fails with `500 FUNCTION_INVOCATION_FAILED`, and the logs show `psycopg.OperationalError`. Render's free PostgreSQL databases expire after 30 days, so replace the URL when that happens. If the database has an IP allowlist, allow `0.0.0.0/0`, because Vercel's IP addresses change.
+- **Don't use `nest_asyncio`.** It patches `asyncio.run` and crashes Vercel's runtime with `run() got an unexpected keyword argument 'loop_factory'`. Instead, the agent endpoints are plain `def` functions: FastAPI runs them in a worker thread, where the backend can call `asyncio.run(...)`.
+- **Job search runs in-process on Vercel.** Detection uses the `VERCEL` environment variable, so no extra setup is needed.
+- **Debugging:** open **Deployments → latest → Logs** and reload the page. The Python traceback shows the failing line.
 
 ## API
 
@@ -134,8 +170,9 @@ Returns the API status and a list of workflow features.
 ```text
 app.py                    FastAPI routes and resume extraction
 backend.py                LangGraph state, agents, routing, and checkpoints
-job_mcp_client.py         Groq client and MCP client configuration
-custom_job_mcp_server.py  MCP tools backed by the Remotive API
+job_mcp_client.py         Groq client, MCP client, and in-process fallback for Vercel
+custom_job_mcp_server.py  MCP job-search tools (Remotive, Remote OK, JSearch, Adzuna)
+test_functionality.py     Unit tests (run with python -m unittest test_functionality)
 templates/index.html      Web application markup
 static/script.js          Browser interactions and API requests
 static/style.css          Web application styles
@@ -146,5 +183,7 @@ Dockerfile                Container image configuration
 ## Notes
 
 - PostgreSQL connectivity is required during application startup because the LangGraph checkpointer is initialized when `backend.py` loads.
+- JSearch and Adzuna already filter by location, so their results skip the app's own location-text check. Otherwise, a listing for "Bengaluru" would be dropped from a "Bangalore" search. Remotive and Remote OK results are still filtered locally.
+- JSearch's `/search-v2` can be slow, so it has a 45-second timeout. The other providers use 20 seconds.
 - Resume matching and cover-letter generation require resume text. A supplied job description is used for more tailored analysis.
 - Remote OK listings retain a source link for attribution. All enabled job-board results are normalized and deduplicated before the workflow summarizes them.
