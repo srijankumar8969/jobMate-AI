@@ -31,10 +31,6 @@
           <h2>What role are you targeting?</h2>
           <p>Describe the role or ask for a job search. Add your resume and a job description for tailored feedback.</p>
         </div>
-        <div class="status-pill">
-          <span class="status-dot"></span>
-          Online
-        </div>
       </div>
 
       <div class="input-area">
@@ -94,29 +90,24 @@
       </div>
     </section>
 
-    <section id="workflowSection" class="workflow-section hidden">
-      <div class="workflow-header">
-        <div>
-          <span class="eyebrow">Supervisor Agent</span>
-          <h2>Execution Plan</h2>
-        </div>
-        <span id="guardrailBadge" class="guardrail-badge">Guardrail passed</span>
-      </div>
-      <p id="supervisorReasoning" class="supervisor-reasoning"></p>
-      <div id="agentChips" class="agent-chips"></div>
-    </section>
-
     <section id="resultSection" class="result-section hidden">
       <div class="result-header">
         <div>
           <h2 id="resultTitle">Your job application</h2>
-          <p id="threadInfo">Thread ID: -</p>
         </div>
         <div class="result-actions">
           <button class="copy-btn" onclick="copyResult()">Copy</button>
           <button class="download-btn" onclick="downloadPDF()">Download PDF</button>
         </div>
       </div>
+
+      <section id="jobListingsSection" class="job-listings-section hidden" aria-live="polite">
+        <div class="job-listings-heading">
+          <h3>Live job postings</h3>
+          <span id="jobListingsCount" class="job-listings-count"></span>
+        </div>
+        <div id="jobListings" class="job-listings"></div>
+      </section>
 
       <div id="pdfContent" class="pdf-content">
         <h1 class="pdf-title">Job Application</h1>
@@ -127,10 +118,10 @@
     <section id="approvalSection" class="approval-section hidden">
       <div class="approval-icon">👤</div>
       <div class="approval-content">
-        <span class="eyebrow">Human-in-the-Loop</span>
-        <h2>Review your application draft</h2>
+        <span class="eyebrow">Almost ready</span>
+        <h2>Your application draft is ready</h2>
         <p id="approvalRequest">
-          Approve the draft or provide feedback before the final application is prepared.
+          Review your draft. You can finalize it now or request a few changes.
         </p>
 
         <textarea
@@ -141,10 +132,10 @@
 
         <div class="approval-actions">
           <button id="approveBtn" class="approve-btn" onclick="submitApproval(true)">
-            Approve & Generate Final
+            Looks good — finalize
           </button>
           <button id="reviseBtn" class="revise-btn" onclick="submitApproval(false)">
-            Revise Using Feedback
+            Request changes
           </button>
         </div>
       </div>

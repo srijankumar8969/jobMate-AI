@@ -1,25 +1,27 @@
 import os
+import re
+import logging
 
 import certifi
 from dotenv import load_dotenv
 
 load_dotenv()
 
-os.environ["SSL_CERT_FILE"] = certifi.where()
+os.environ["SSL_CERT_FILE"] = certifi.where() #this is needed for psycopg to work with SSL certs on some systems because it doesn't always find the certs in the system path. This is a workaround to ensure that psycopg can verify SSL connections properly.
 os.environ["REQUESTS_CA_BUNDLE"] = certifi.where()
 
 from typing import Any, TypedDict, Annotated
 import operator
 import uuid
-import asyncio
+import asyncio #this helps us run async functions like the job search MCP call in a synchronous context 
 import json
 
-import psycopg
+import psycopg #this is the new psycopg3 library for connecting to PostgreSQL databases in Python. It provides a modern interface and better performance than psycopg2.
 from psycopg.rows import dict_row
 
 from langgraph.graph import StateGraph, START, END
-from langgraph.checkpoint.postgres import PostgresSaver
-from langgraph.types import Command, interrupt
+from langgraph.checkpoint.postgres import PostgresSaver #this is a checkpointer that saves the state of the LangGraph execution to a PostgreSQL database. It allows us to resume the execution later if needed.
+from langgraph.types import Command, interrupt #these are 
 
 from langchain_core.messages import (
     AnyMessage,
@@ -33,6 +35,8 @@ from job_mcp_client import (
     job_search_mcp_call,
     extract_job_criteria,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def get_database_url():
@@ -54,7 +58,8 @@ if not GROQ_API_KEY:
 
 # =========================
 # LLM
-# =========================
+# ========================= 
+
 llm = ChatGroq(
     model="openai/gpt-oss-120b",
     api_key=GROQ_API_KEY,
@@ -78,6 +83,9 @@ class CareerState(TypedDict, total=False):
 
     # Specialist results
     job_search_results: str
+    job_listings: list[dict[str, Any]]
+    job_search_sources: list[str]
+    job_search_source_errors: list[str]
     match_analysis: str
     match_score: str
     cover_letter: str
@@ -108,7 +116,7 @@ AGENT_ORDER = [
     "formatter_agent",
 ]
 
-
+#here we defined a helper function that takes a system prompt and a user prompt, sends them to the LLM, and returns the response content as a string. This function is used to interact with the LLM in various parts of the code.
 def _llm_text(system_prompt: str, user_prompt: str) -> str:
     response = llm.invoke(
         [
@@ -118,7 +126,7 @@ def _llm_text(system_prompt: str, user_prompt: str) -> str:
     )
     return str(response.content)
 
-
+#here we defined a helper function that takes a string of text, finds the first complete JSON object in it, and returns it as a Python dictionary. If no valid JSON object is found, it raises a ValueError. This function is used to parse the LLM's responses when we expect them to contain JSON data.
 def _json_from_llm(text: str) -> dict[str, Any]:
     """Extract the first complete JSON object returned by the model."""
     start = text.find("{")
@@ -127,7 +135,7 @@ def _json_from_llm(text: str) -> dict[str, Any]:
         raise ValueError("The model did not return a JSON object.")
     return json.loads(text[start : end + 1])
 
-
+#here we defined a helper function that returns an empty job criteria dictionary with default values. This function is used to initialize the job criteria state in the CareerState dictionary. We didnt use a dictionary directly in the CareerState definition because we want to ensure that the job criteria is always a dictionary with the expected keys, even if no criteria is provided by the user.
 def _empty_criteria() -> dict[str, Any]:
     return {
         "target_role": "",
@@ -135,6 +143,43 @@ def _empty_criteria() -> dict[str, Any]:
         "seniority": "",
         "keywords": [],
     }
+
+
+def _requests_job_search(query: str) -> bool:
+    return bool(
+        re.search(
+            r"\b(?:find|search(?:\s+for)?|look(?:ing)?\s+for|show(?:\s+me)?|"
+            r"list|browse|discover|recommend)\b.{0,100}\b"
+            r"(?:jobs?|roles?|positions?|openings?|vacancies)\b"
+            r"|\b(?:job|career)\s+search\b"
+            r"|\b(?:jobs?|openings?|vacancies|positions?)\s+"
+            r"(?:in|near|around)\b",
+            query,
+            re.IGNORECASE,
+        )
+    )
+
+
+#here we defined a helper function that takes the result of a job search MCP call, which can be either a dictionary or a list of text blocks, and normalizes it into a dictionary format. If the result is already a dictionary, it returns it as is. If the result is a list, it looks for the first text block that contains valid JSON and parses it into a dictionary. If no valid JSON is found, it raises a ValueError. This function is used to handle the different formats that the job search MCP might return and ensure that we always have a consistent dictionary format to work with.
+def _normalize_job_search_result(result: Any) -> dict[str, Any]:
+    if isinstance(result, dict): 
+        return result
+
+    if isinstance(result, list):
+        for block in result: #for example
+            if not isinstance(block, dict) or block.get("type") != "text":
+                continue
+            text = block.get("text")
+            if not isinstance(text, str):
+                continue
+            try:
+                parsed = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed, dict):
+                return parsed
+
+    raise ValueError("Job-search MCP returned an unsupported result format.")
 
 
 # =========================
@@ -175,7 +220,7 @@ User request:
         allowed = bool(guardrail_result.get("allowed", True))
         guardrail_reason = str(guardrail_result.get("reason", "")).strip()
         llm_calls += 1
-    except Exception as exc:
+    except Exception as exc: #if the guardrail fails, we log the error and allow the request to proceed. This is a fail-open strategy to avoid blocking valid requests due to temporary issues with the guardrail.
         print(f"Guardrail fallback used: {exc}")
         allowed = True
         guardrail_reason = "Guardrail validation fallback allowed the request."
@@ -257,6 +302,23 @@ Job description provided: {"yes" if state.get("job_description") else "no"}
         if isinstance(parsed_criteria, dict):
             criteria.update(parsed_criteria)
 
+        if _requests_job_search(query):
+            if "job_search_agent" not in selected_agents:
+                selected_agents = [
+                    agent
+                    for agent in AGENT_ORDER
+                    if agent in {*selected_agents, "job_search_agent"}
+                ]
+            if not str(criteria.get("target_role", "")).strip():
+                try:
+                    extracted_criteria = extract_job_criteria(query)
+                except Exception as exc:
+                    print(f"Job criteria extraction fallback used: {exc}")
+                    extracted_criteria = {}
+                for key, value in extracted_criteria.items():
+                    if not criteria.get(key) and value:
+                        criteria[key] = value
+
         reasoning = str(parsed.get("reasoning", "")).strip()
         llm_calls += 1
     except Exception as exc:
@@ -307,11 +369,49 @@ def job_search_agent(state: CareerState):
     criteria = state.get("job_criteria", {}) or {}
     role = criteria.get("target_role") or state["user_query"]
     location = criteria.get("location", "")
+    job_listings = []
+    job_search_sources = []
+    job_search_source_errors = []
 
     try:
-        search_results = asyncio.run(job_search_mcp_call(role, location, limit=8))
-        print("\nJOB RESULTS:", search_results)
-
+        search_results = asyncio.run(job_search_mcp_call(role, location, limit=20))
+        search_results = _normalize_job_search_result(search_results)
+        job_listings = search_results.get("jobs", [])
+        job_search_sources = search_results.get("sources", [])
+        job_search_source_errors = search_results.get("source_errors", [])
+        if job_search_source_errors:
+            logger.warning("Job-search provider errors: %s", job_search_source_errors)
+        # Don't print the raw payload: non-ASCII job text crashes print() on
+        # Windows consoles and would mark a successful search as failed.
+        logger.info(
+            "Job search returned %d jobs from %s",
+            len(job_listings),
+            ", ".join(job_search_sources) or "no sources",
+        )
+    except Exception as exc:
+        logger.exception("Job-search MCP request failed")
+        job_search_source_errors.append(f"Job search: {exc}")
+        job_search_results = (
+            "No job postings were returned for this search. Provide useful "
+            "next steps based on the user's role and location."
+        )
+    else:
+        summary_results = {
+            "jobs": [
+                {
+                    key: job.get(key, "")
+                    for key in (
+                        "title",
+                        "company",
+                        "location",
+                        "job_type",
+                        "salary",
+                        "url",
+                    )
+                }
+                for job in search_results.get("jobs", [])
+            ],
+        }
         summary_prompt = f"""
 User Request:
 {state['user_query']}
@@ -320,30 +420,31 @@ Search Criteria:
 {criteria}
 
 Raw Job Listings (JSON):
-{str(search_results)[:4000]}
+{json.dumps(summary_results, ensure_ascii=False)}
 
 Summarize the most relevant postings as a short numbered list. For each
 posting include: title, company, location, job type, salary (if listed),
-and the application URL. Note if results are sparse or unrelated to the
-request.
+and application URL. Note if results are sparse or unrelated to the request.
 """
-        response = llm.invoke(
-            [
-                SystemMessage(content="You are an expert job-search assistant."),
-                HumanMessage(content=summary_prompt),
-            ]
-        )
-        job_search_results = str(response.content)
-    except Exception as exc:
-        print(f"JOB SEARCH AGENT MCP ERROR: {type(exc).__name__}: {exc}", flush=True)
-        job_search_results = (
-            "Live job search is temporarily unavailable. Provide general "
-            "guidance on where to look for this role and clearly label it "
-            "as non-live advice."
-        )
+        try:
+            response = llm.invoke(
+                [
+                    SystemMessage(content="You are an expert job-search assistant."),
+                    HumanMessage(content=summary_prompt),
+                ]
+            )
+            job_search_results = str(response.content)
+        except Exception as exc:
+            print(f"JOB SEARCH SUMMARY ERROR: {type(exc).__name__}: {exc}", flush=True)
+            job_search_results = (
+                "Review the live postings below for role details."
+            )
 
     return {
         "job_search_results": job_search_results,
+        "job_listings": job_listings,
+        "job_search_sources": job_search_sources,
+        "job_search_source_errors": job_search_source_errors,
         "messages": [AIMessage(content="Job search results generated.")],
         "llm_calls": state.get("llm_calls", 0) + 1,
     }
@@ -480,7 +581,7 @@ genuinely nothing to put in it):
 3. Tailored Cover Letter
 4. Suggested Next Steps
 
-Make it easy to scan and ready for human review before finalizing.
+Make it easy to scan and ready for the user's review before finalizing.
 """
     response = llm.invoke(
         [
@@ -548,7 +649,7 @@ The user requested a revision. Apply this feedback carefully:
     final_prompt = f"""
 Generate the final job-application response for the user.
 
-Human Review:
+Your Review:
 {review_instruction}
 
 User Request:
@@ -578,7 +679,8 @@ Format the final answer beautifully using these sections:
 
 Important:
 - Be clear and practical.
-- Note when live job-board results were unavailable or sparse.
+- If no job matches are available, provide useful next steps without describing
+  provider errors or internal processing details.
 - Do not fabricate credentials or experience not present in the resume.
 - Incorporate the human feedback when a revision was requested.
 """
@@ -607,12 +709,12 @@ ROUTE_MAP = {
     "formatter_agent": "formatter_agent",
 }
 
-
+#here we defined a helper function that takes the current state of the CareerState dictionary and returns a list of selected agents in the order defined by AGENT_ORDER. This function is used to determine which agents should be invoked next based on the supervisor's decision.
 def _selected_agents(state: CareerState) -> list[str]:
     selected = state.get("selected_agents", [])
     return [agent for agent in AGENT_ORDER if agent in selected]
 
-
+#here we defined a helper function that takes the current state of the CareerState dictionary and returns the next agent to route to after the supervisor agent. If the guardrail blocked the request, it returns "guardrail_blocked". Otherwise, it returns the first selected agent in AGENT_ORDER, or "formatter_agent" if no agents were selected. This function is used to determine the next step in the workflow after the supervisor has made its decision.
 def route_from_supervisor(state: CareerState) -> str:
     if not state.get("guardrail_allowed", True):
         return "guardrail_blocked"
@@ -667,13 +769,29 @@ graph.add_edge("guardrail_blocked", END)
 DATABASE_URL = get_database_url()
 _conn = psycopg.connect(
     DATABASE_URL,
-    autocommit=True,
+    autocommit=True, #this is important because we want to ensure that each operation is committed immediately to the database without requiring an explicit commit. This helps prevent data loss in case of unexpected errors or crashes.
     row_factory=dict_row,
 )
 checkpointer = PostgresSaver(_conn)
-checkpointer.setup()
+checkpointer.setup() #this creates the necessary tables in the PostgreSQL database if they don't already exist. It ensures that the checkpointer can save and retrieve the state of the LangGraph execution properly.
 
 career_graph = graph.compile(checkpointer=checkpointer)
+
+def verify_database_connection() -> None:
+    try:
+        with _conn.cursor() as cursor:
+            cursor.execute("SELECT 1 AS connection_ok")
+            if cursor.fetchone()["connection_ok"] != 1:
+                raise RuntimeError("Database connectivity check returned an unexpected result.")
+    except Exception:
+        logger.exception("PostgreSQL startup connection check failed")
+        raise
+
+    logging.getLogger("uvicorn.error").info(
+        "DATABASE CONNECTED: PostgreSQL host=%s, database=%s",
+        _conn.info.host,
+        _conn.info.dbname,
+    )
 
 
 # =========================
@@ -687,7 +805,7 @@ def _interrupt_payload(result: dict[str, Any]) -> dict[str, Any] | None:
     payload = getattr(first_interrupt, "value", first_interrupt)
     return payload if isinstance(payload, dict) else {"value": payload}
 
-
+#this is a helper function that takes the result of a LangGraph execution and a thread ID, and returns a serialized dictionary containing the relevant information for the FastAPI response. It extracts the final answer, approval status, job search results, match analysis, cover letter, formatted output, selected agents, job criteria, supervisor reasoning, guardrail status, and other relevant fields from the result. If there is an interrupt payload (indicating that human approval is required), it uses the draft output from the interrupt payload as the answer instead of the final response.
 def _serialize_result(result: dict[str, Any], thread_id: str) -> dict[str, Any]:
     messages = result.get("messages", [])
     last_message = messages[-1].content if messages else ""
@@ -699,6 +817,11 @@ def _serialize_result(result: dict[str, Any], thread_id: str) -> dict[str, Any]:
             "formatted_output", ""
         )
 
+    job_listings = [
+        {key: value for key, value in job.items() if key != "sources"}
+        for job in result.get("job_listings", [])
+    ]
+
     return {
         "thread_id": thread_id,
         "answer": answer,
@@ -709,6 +832,7 @@ def _serialize_result(result: dict[str, Any], thread_id: str) -> dict[str, Any]:
             else result.get("approval_request", "")
         ),
         "job_search_results": result.get("job_search_results", ""),
+        "job_listings": job_listings,
         "match_analysis": result.get("match_analysis", ""),
         "match_score": result.get("match_score", ""),
         "cover_letter": result.get("cover_letter", ""),
@@ -727,7 +851,7 @@ def _serialize_result(result: dict[str, Any], thread_id: str) -> dict[str, Any]:
         "llm_calls": result.get("llm_calls", 0),
     }
 
-
+#this runs
 def run_career_agent(
     user_input: str,
     resume_text: str = "",
@@ -751,6 +875,9 @@ def run_career_agent(
             "job_criteria": _empty_criteria(),
             "supervisor_reasoning": "",
             "job_search_results": "",
+            "job_listings": [],
+            "job_search_sources": [],
+            "job_search_source_errors": [],
             "match_analysis": "",
             "match_score": "",
             "cover_letter": "",

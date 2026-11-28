@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import sys
@@ -50,7 +51,7 @@ llm = ChatGroq(
 # =========================================================
 # MCP client - a single keyless job-board server, same shape
 # as the original project's MultiServerMCPClient so it's easy
-# to add real providers (Adzuna, JSearch, LinkedIn scraper, ...)
+# to add other job providers later
 # as additional servers later.
 # =========================================================
 client = MultiServerMCPClient(
@@ -93,12 +94,32 @@ async def get_all_tools() -> None:
 # =========================================================
 # Job-search MCP
 # =========================================================
-async def job_search_mcp_call(query: str, location: str = "", limit: int = 8):
+def _use_in_process_tools() -> bool:
+    """Serverless hosts (Vercel) can't reliably spawn a stdio MCP subprocess,
+    so call the same tool functions directly there. Override with
+    JOB_SEARCH_TRANSPORT=stdio|inprocess."""
+    transport = (os.getenv("JOB_SEARCH_TRANSPORT") or "").strip().lower()
+    if transport in {"stdio", "inprocess"}:
+        return transport == "inprocess"
+    return bool(os.getenv("VERCEL"))
+
+
+async def job_search_mcp_call(query: str, location: str = "", limit: int = 20):
+    if _use_in_process_tools():
+        import custom_job_mcp_server
+
+        return await asyncio.to_thread(
+            custom_job_mcp_server.search_jobs, query, location, limit
+        )
     tool = await _get_server_tool("jobsearch", "search_jobs")
     return await tool.ainvoke({"query": query, "location": location, "limit": limit})
 
 
 async def job_categories_mcp_call():
+    if _use_in_process_tools():
+        import custom_job_mcp_server
+
+        return await asyncio.to_thread(custom_job_mcp_server.get_job_categories)
     tool = await _get_server_tool("jobsearch", "get_job_categories")
     return await tool.ainvoke({})
 

@@ -2,13 +2,6 @@ let currentThreadId = localStorage.getItem("jobmate_thread_id") || null;
 let latestAnswerMarkdown = "";
 let waitingForApproval = false;
 
-const AGENT_LABELS = {
-  job_search_agent: "Job Search",
-  resume_matcher_agent: "Resume Match",
-  cover_letter_agent: "Cover Letter",
-  formatter_agent: "Application Formatter"
-};
-
 function setPrompt(text) {
   document.getElementById("userInput").value = text;
 }
@@ -92,43 +85,96 @@ function renderMarkdown(element, markdown) {
   }
 }
 
-function showWorkflow(data) {
-  const section = document.getElementById("workflowSection");
-  const reasoning = document.getElementById("supervisorReasoning");
-  const chips = document.getElementById("agentChips");
-  const guardrailBadge = document.getElementById("guardrailBadge");
+function showJobListings(jobs, searchRequested) {
+  const section = document.getElementById("jobListingsSection");
+  const count = document.getElementById("jobListingsCount");
+  const container = document.getElementById("jobListings");
+  container.replaceChildren();
 
-  reasoning.textContent = data.supervisor_reasoning || "Supervisor routing completed.";
-  chips.innerHTML = "";
-
-  (data.selected_agents || []).forEach((agent) => {
-    const chip = document.createElement("span");
-    chip.className = "agent-chip";
-    chip.textContent = AGENT_LABELS[agent] || agent;
-    chips.appendChild(chip);
-  });
-
-  if (data.guardrail_allowed === false) {
-    guardrailBadge.textContent = "Guardrail blocked";
-    guardrailBadge.classList.add("blocked");
-  } else {
-    guardrailBadge.textContent = "Guardrail passed";
-    guardrailBadge.classList.remove("blocked");
+  if (!searchRequested) {
+    section.classList.add("hidden");
+    return;
   }
+
+  const listings = Array.isArray(jobs) ? jobs : [];
+  count.textContent = `${listings.length} found`;
+
+  if (!listings.length) {
+    const emptyState = document.createElement("p");
+    emptyState.className = "job-listings-empty";
+    emptyState.textContent = "No matching job postings were returned for this search.";
+    container.appendChild(emptyState);
+    section.classList.remove("hidden");
+    return;
+  }
+
+  listings.forEach((job) => {
+    const card = document.createElement("article");
+    card.className = "job-card";
+
+    const title = document.createElement("h4");
+    title.textContent = job.title || "Untitled role";
+    card.appendChild(title);
+
+    const company = document.createElement("p");
+    company.className = "job-card-company";
+    company.textContent = job.company || "Company not listed";
+    card.appendChild(company);
+
+    const details = [
+      job.location,
+      job.job_type,
+      job.salary && job.salary !== "Not listed" ? job.salary : ""
+    ].filter(Boolean);
+    if (details.length) {
+      const metadata = document.createElement("p");
+      metadata.className = "job-card-details";
+      metadata.textContent = details.join(" · ");
+      card.appendChild(metadata);
+    }
+
+    if (job.description_snippet) {
+      const description = document.createElement("p");
+      description.className = "job-card-description";
+      description.textContent = job.description_snippet;
+      card.appendChild(description);
+    }
+
+    try {
+      const jobUrl = new URL(job.url);
+      if (jobUrl.protocol === "https:" || jobUrl.protocol === "http:") {
+        const link = document.createElement("a");
+        link.className = "job-card-link";
+        link.href = jobUrl.href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "View job / Apply";
+        card.appendChild(link);
+      }
+    } catch {
+      // Listings without a valid application URL remain visible without a link.
+    }
+
+    container.appendChild(card);
+  });
 
   section.classList.remove("hidden");
 }
 
-function showResult(answer, threadId, isDraft = false) {
+function showResult(
+  answer,
+  isDraft = false,
+  jobs = [],
+  searchRequested = false
+) {
   latestAnswerMarkdown = answer || "";
 
   const resultSection = document.getElementById("resultSection");
   const resultBox = document.getElementById("resultBox");
-  const threadInfo = document.getElementById("threadInfo");
   const resultTitle = document.getElementById("resultTitle");
 
   renderMarkdown(resultBox, latestAnswerMarkdown);
-  threadInfo.textContent = `Thread ID: ${threadId}`;
+  showJobListings(jobs, searchRequested);
   resultTitle.textContent = isDraft ? "Draft Job Application" : "Your Job Application";
   resultSection.classList.remove("hidden");
 
@@ -143,7 +189,7 @@ function showApproval(data) {
   const section = document.getElementById("approvalSection");
   const approvalRequest = document.getElementById("approvalRequest");
   approvalRequest.textContent = data.approval_request ||
-    "Approve the draft or provide feedback before the final plan is generated.";
+    "Review the draft, then finalize it or request changes.";
   section.classList.remove("hidden");
 }
 
@@ -157,7 +203,7 @@ async function sendMessage() {
   hideError();
 
   if (waitingForApproval) {
-    showError("Please approve or revise the current draft before starting another plan.");
+    showError("Please finalize or revise the current draft before starting a new request.");
     return;
   }
 
@@ -194,14 +240,15 @@ async function sendMessage() {
     currentThreadId = data.thread_id;
     localStorage.setItem("jobmate_thread_id", currentThreadId);
 
-    showWorkflow(data);
+    const jobs = data.job_listings || [];
+    const searchRequested = (data.selected_agents || []).includes("job_search_agent");
 
     if (data.requires_approval) {
-      showResult(data.answer, data.thread_id, true);
+      showResult(data.answer, true, jobs, searchRequested);
       showApproval(data);
     } else {
       hideApproval();
-      showResult(data.answer, data.thread_id, false);
+      showResult(data.answer, false, jobs, searchRequested);
     }
   } catch (error) {
     showError(error.message);
@@ -248,9 +295,10 @@ async function submitApproval(approved) {
       throw new Error(data.error || "Could not resume the application workflow.");
     }
 
-    showWorkflow(data);
     hideApproval();
-    showResult(data.answer, data.thread_id, false);
+    const jobs = data.job_listings || [];
+    const searchRequested = (data.selected_agents || []).includes("job_search_agent");
+    showResult(data.answer, false, jobs, searchRequested);
   } catch (error) {
     showError(error.message);
   } finally {

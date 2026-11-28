@@ -1,6 +1,7 @@
 from pathlib import Path
 from io import BytesIO
-import traceback
+from contextlib import asynccontextmanager
+import logging
 
 import uvicorn
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
@@ -9,16 +10,29 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
-from backend import run_career_agent, resume_career_agent
+from backend import (
+    resume_career_agent,
+    run_career_agent,
+    verify_database_connection,
+)
 
-# Kept from the original project to allow the synchronous agent functions to
-# call async MCP helpers inside FastAPI.
-import nest_asyncio
+# NOTE: nest_asyncio was removed. It monkey-patches asyncio.run and breaks
+# Vercel's runtime (uvicorn calls asyncio.run(..., loop_factory=...)).
+# The agent endpoints below are plain `def`, so FastAPI runs them in a worker
+# thread where backend's asyncio.run(...) works without patching.
 
-nest_asyncio.apply()
-
+logger = logging.getLogger(__name__)
 BASE_DIR = Path(__file__).resolve().parent
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    logger.info("Application startup: checking PostgreSQL connection.")
+    verify_database_connection()
+    yield
+
+
+#initialize the app the description is required for documentation
 app = FastAPI(
     title="JobMate AI",
     description=(
@@ -28,6 +42,7 @@ app = FastAPI(
         "FastAPI frontend."
     ),
     version="2.0.0",
+    lifespan=lifespan,
 )
 
 app.mount(
@@ -37,14 +52,14 @@ app.mount(
 )
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
-
-class ApplicationRequest(BaseModel):
+#schema for request 
+class ApplicationRequest(BaseModel): #basemodel is used to define the structure of the request data for the application endpoint
     message: str
     resume_text: str = ""
     job_description: str = ""
     thread_id: str | None = None
 
-
+#schema for approval request
 class ApprovalRequest(BaseModel):
     thread_id: str = Field(min_length=1)
     approved: bool
@@ -107,7 +122,7 @@ async def home(request: Request):
 
 
 @app.post("/api/apply")
-async def apply(request_data: ApplicationRequest):
+def apply(request_data: ApplicationRequest):
     try:
         user_message = request_data.message.strip()
         if not user_message:
@@ -131,20 +146,19 @@ async def apply(request_data: ApplicationRequest):
                 **result,
             }
         )
-    except Exception as exc:
-        print("ERROR:", exc)
-        traceback.print_exc()
+    except Exception:
+        logger.exception("Application workflow failed")
         return JSONResponse(
             status_code=500,
             content={
                 "success": False,
-                "error": str(exc),
+                "error": "We couldn't complete your request. Please try again.",
             },
         )
 
 
 @app.post("/api/apply/approve")
-async def approve_application(request_data: ApprovalRequest):
+def approve_application(request_data: ApprovalRequest):
     try:
         if not request_data.approved and not request_data.feedback.strip():
             return JSONResponse(
@@ -166,14 +180,13 @@ async def approve_application(request_data: ApprovalRequest):
                 **result,
             }
         )
-    except Exception as exc:
-        print("APPROVAL ERROR:", exc)
-        traceback.print_exc()
+    except Exception:
+        logger.exception("Application approval workflow failed")
         return JSONResponse(
             status_code=500,
             content={
                 "success": False,
-                "error": str(exc),
+                "error": "We couldn't update your application. Please try again.",
             },
         )
 

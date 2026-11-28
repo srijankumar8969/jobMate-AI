@@ -215,5 +215,8 @@ marimo/_static/
 marimo/_lsp/
 __marimo__/
 
+# Local functionality test suite requested for this workspace
+/test_functionality.py
+
 # Streamlit
 .streamlit/secrets.toml

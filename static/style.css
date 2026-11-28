@@ -9,7 +9,7 @@ body {
   min-height: 100vh;
   background: #07111f;
   color: #ffffff;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .page-bg {
@@ -97,7 +97,6 @@ body {
 }
 
 .planner-card,
-.workflow-section,
 .result-section,
 .approval-section {
   background: rgba(15, 23, 42, 0.76);
@@ -108,21 +107,18 @@ body {
 }
 
 .planner-card,
-.workflow-section,
 .result-section,
 .approval-section {
   padding: 28px;
 }
 
-.workflow-section,
 .result-section,
 .approval-section {
   margin-top: 26px;
 }
 
 .card-header,
-.result-header,
-.workflow-header {
+.result-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -132,7 +128,6 @@ body {
 
 .card-header h2,
 .result-header h2,
-.workflow-header h2,
 .approval-content h2 {
   font-size: 1.45rem;
   margin-bottom: 8px;
@@ -143,28 +138,6 @@ body {
 .approval-content p {
   color: #94a3b8;
   line-height: 1.5;
-}
-
-.status-pill {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: rgba(34, 197, 94, 0.12);
-  color: #86efac;
-  border: 1px solid rgba(34, 197, 94, 0.25);
-  padding: 8px 13px;
-  border-radius: 999px;
-  font-weight: 700;
-  font-size: 0.85rem;
-  white-space: nowrap;
-}
-
-.status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #22c55e;
-  box-shadow: 0 0 18px #22c55e;
 }
 
 .input-area {
@@ -304,45 +277,6 @@ textarea::placeholder {
   text-transform: uppercase;
 }
 
-.guardrail-badge {
-  border: 1px solid rgba(34, 197, 94, 0.3);
-  background: rgba(34, 197, 94, 0.12);
-  color: #86efac;
-  padding: 9px 13px;
-  border-radius: 999px;
-  font-size: 0.82rem;
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.guardrail-badge.blocked {
-  border-color: rgba(239, 68, 68, 0.35);
-  background: rgba(239, 68, 68, 0.13);
-  color: #fecaca;
-}
-
-.supervisor-reasoning {
-  color: #cbd5e1;
-  line-height: 1.7;
-  margin-bottom: 18px;
-}
-
-.agent-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.agent-chip {
-  padding: 10px 14px;
-  border-radius: 14px;
-  border: 1px solid rgba(96, 165, 250, 0.3);
-  background: rgba(37, 99, 235, 0.13);
-  color: #dbeafe;
-  font-size: 0.9rem;
-  font-weight: 750;
-}
-
 .result-actions {
   display: flex;
   gap: 10px;
@@ -387,6 +321,96 @@ textarea::placeholder {
   padding: 28px;
 }
 
+.job-listings-section {
+  margin: 0 0 22px;
+  padding: 22px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 18px;
+  background: rgba(2, 6, 23, 0.32);
+}
+
+.job-listings-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.job-listings-heading h3 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.job-listings-count {
+  color: #93c5fd;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.job-listings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 14px;
+}
+
+.job-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 18px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 14px;
+  background: #ffffff;
+  color: #1f2937;
+}
+
+.job-card h4 {
+  margin: 0 0 6px;
+  color: #0f172a;
+  font-size: 1.05rem;
+}
+
+.job-card p {
+  margin: 0 0 9px;
+  line-height: 1.5;
+}
+
+.job-card-company {
+  color: #334155;
+  font-weight: 700;
+}
+
+.job-card-details {
+  color: #64748b;
+  font-size: 0.88rem;
+}
+
+.job-card-description {
+  color: #475569;
+  font-size: 0.92rem;
+}
+
+.job-card-link {
+  display: inline-block;
+  margin-top: auto;
+  padding: 9px 13px;
+  border-radius: 9px;
+  background: #2563eb;
+  color: #ffffff;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.job-card-link:hover {
+  background: #1d4ed8;
+}
+
+.job-listings-empty {
+  margin: 0;
+  color: #cbd5e1;
+}
+
 .pdf-title {
   display: none;
   color: #111827;
@@ -400,7 +424,8 @@ textarea::placeholder {
   border: none;
   padding: 0;
   white-space: normal;
-  overflow-x: auto;
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 
 .result-box h1,
@@ -467,10 +492,12 @@ textarea::placeholder {
 }
 
 .result-box table {
-  width: 100%;
+  display: block;
+  max-width: 100%;
   border-collapse: collapse;
   margin: 18px 0;
   color: #374151;
+  overflow-x: auto;
 }
 
 .result-box th,
@@ -478,6 +505,13 @@ textarea::placeholder {
   border: 1px solid #e5e7eb;
   padding: 10px;
   text-align: left;
+}
+
+.result-box pre,
+.result-box code {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .result-box th {
@@ -589,12 +623,10 @@ footer {
   }
 
   .planner-card,
-  .workflow-section,
   .approval-section,
   .hero-section,
   footer,
-  .result-actions,
-  #threadInfo {
+  .result-actions {
     display: none;
   }
 
@@ -611,25 +643,46 @@ footer {
 
 @media (max-width: 760px) {
   .app-container {
+    width: min(100% - 24px, 600px);
     padding-top: 34px;
   }
 
+  .hero-section {
+    margin-bottom: 24px;
+  }
+
+  .badge {
+    max-width: 100%;
+    justify-content: center;
+    padding: 9px 14px;
+    font-size: 0.9rem;
+  }
+
+  .hero-section h1 {
+    font-size: clamp(2rem, 9vw, 3.5rem);
+    line-height: 1.08;
+  }
+
+  .hero-section p {
+    max-width: 38rem;
+  }
+
   .planner-card,
-  .workflow-section,
   .result-section,
   .approval-section {
-    padding: 20px;
-    border-radius: 22px;
+    padding: clamp(16px, 4vw, 22px);
+    border-radius: 20px;
   }
 
   .card-header,
-  .result-header,
-  .workflow-header {
+  .result-header {
     flex-direction: column;
   }
 
-  .input-area {
-    grid-template-columns: 1fr;
+  .card-header h2,
+  .result-header h2,
+  .approval-content h2 {
+    font-size: 1.3rem;
   }
 
   .application-fields {
@@ -641,11 +694,8 @@ footer {
   }
 
   #sendBtn {
+    width: 100%;
     min-height: 56px;
-  }
-
-  .hero-section p {
-    font-size: 1rem;
   }
 
   .result-actions,
@@ -653,18 +703,141 @@ footer {
     width: 100%;
   }
 
+  .result-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .approval-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
   .copy-btn,
   .download-btn,
   .approve-btn,
   .revise-btn {
-    flex: 1;
+    min-width: 0;
+    min-height: 44px;
   }
 
   .pdf-content {
-    padding: 20px;
+    padding: clamp(16px, 4vw, 22px);
+    border-radius: 16px;
   }
 
   .approval-section {
     grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .job-listings-section {
+    padding: 16px;
+  }
+
+  .job-listings {
+    grid-template-columns: 1fr;
+  }
+
+  .job-card {
+    min-width: 0;
+  }
+
+  .result-box h1 {
+    font-size: 1.7rem;
+  }
+
+  .result-box h2 {
+    font-size: 1.3rem;
+  }
+
+  .result-box table {
+    font-size: 0.9rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .app-container {
+    width: calc(100% - 20px);
+    padding-top: 24px;
+    padding-bottom: 20px;
+  }
+
+  .hero-section h1 {
+    font-size: clamp(1.8rem, 10vw, 2.7rem);
+    letter-spacing: -0.045em;
+  }
+
+  .hero-section p {
+    font-size: 0.95rem;
+    line-height: 1.55;
+  }
+
+  .planner-card,
+  .result-section,
+  .approval-section {
+    padding: 16px;
+    border-radius: 18px;
+  }
+
+  textarea {
+    min-height: 130px;
+    padding: 15px;
+    border-radius: 16px;
+    font-size: 16px;
+  }
+
+  .supporting-input {
+    min-height: 150px;
+  }
+
+  .upload-control input {
+    width: 100%;
+    font-size: 0.85rem;
+  }
+
+  .quick-prompts {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .quick-prompts button {
+    min-height: 44px;
+    text-align: left;
+  }
+
+  .result-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .job-listings-heading {
+    align-items: flex-start;
+  }
+
+  .job-card {
+    padding: 15px;
+  }
+
+  .job-card-link {
+    width: 100%;
+    text-align: center;
+  }
+
+  .result-box h1 {
+    font-size: 1.5rem;
+  }
+
+  .result-box h2 {
+    font-size: 1.2rem;
+  }
+
+  .result-box th,
+  .result-box td {
+    padding: 7px;
+  }
+
+  footer {
+    padding: 22px 12px 30px;
+    font-size: 0.82rem;
   }
 }
